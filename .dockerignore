@@ -1,5 +1,7 @@
 .git
 data/
+.repro/
+.venv/
 samples/
 scripts/
 tests/

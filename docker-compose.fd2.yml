@@ -1,0 +1,23 @@
+# 本地复现覆盖层：把 WAL 句柄上限压到 2，并用 /proc 核对三个场次并发时的
+# 实际 wal.log 句柄数。与基础 compose 一起使用：
+#
+#   docker compose -f docker-compose.yml -f docker-compose.fd2.yml up -d --build
+#
+# 然后在宿主机（需要能读容器进程的 /proc）：
+#   PID=$(docker inspect -f '{{.State.Pid}}' app)
+#   python3 scripts/repro_fd_cap.py proc-check --base http://127.0.0.1:8000 \
+#       --pid "$PID" --samples-dir samples
+#
+# 或直接在容器内跑（本覆盖把 scripts/ 与 samples/ 只读挂入）：
+#   docker compose exec app python /scripts/repro_fd_cap.py proc-check \
+#       --base http://127.0.0.1:8000 --pid 1 --samples-dir /samples
+#   docker compose exec app python /scripts/proc_wal_count.py --pid 1 --seconds 20 --expect-max 2
+
+services:
+  app:
+    environment:
+      WAL_MAX_OPEN: "2"
+      WAL_OPEN_WAIT_TIMEOUT: "3"
+    volumes:
+      - ./scripts:/scripts:ro
+      - ./samples:/samples:ro

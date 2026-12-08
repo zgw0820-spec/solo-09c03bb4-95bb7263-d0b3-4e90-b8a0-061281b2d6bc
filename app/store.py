@@ -41,6 +41,15 @@ class SegmentStore:
             self.recovered_records = len(entries)
             self.recovered_truncated_bytes = discarded
 
+    def reopen_wal(self) -> None:
+        """Re-open the WAL fd after pool eviction.
+
+        The in-memory index and recovery statistics are retained; only
+        the descriptor was closed, and the file's valid end is already
+        recorded in ``wal.write_offset``.
+        """
+        self.wal.open()
+
     # ------------------------------------------------------------- write
     def put(self, track: int, segno: int, payload: bytes) -> str:
         """Store one segment. Returns 'stored' or 'duplicate'.

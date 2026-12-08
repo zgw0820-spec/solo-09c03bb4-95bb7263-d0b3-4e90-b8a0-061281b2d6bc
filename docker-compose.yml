@@ -7,10 +7,18 @@ services:
       SAMPLE_RATE: "16000"        # 两轨统一规格：采样率
       SEGMENT_SECONDS: "1"        # 每段时长（定长）
       DATA_DIR: /data
-      ENABLE_DEBUG_CRASH: "1"     # 开启 /debug/crash 用于断电复现，生产置 0
+      ENABLE_DEBUG_CRASH: "1"     # 开启 /debug/crash 与合成暂停门，用于复现，生产置 0
+      WAL_MAX_OPEN: "8"           # 单进程同时打开的 WAL 句柄上限（含恢复中打开的）；0=不限制
+      WAL_OPEN_WAIT_TIMEOUT: "10" # 名额满且各场都在途时，新场次最多等待秒数，超时返回 503 + Retry-After
     volumes:
       - pcm-data:/data            # WAL 持久化，重启不丢
     restart: unless-stopped       # 崩溃/断电后自动拉起，触发 WAL 恢复
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3).status == 200 else 1)"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
 
 volumes:
   pcm-data:

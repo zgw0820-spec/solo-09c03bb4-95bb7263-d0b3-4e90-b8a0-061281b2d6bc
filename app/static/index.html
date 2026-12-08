@@ -14,6 +14,7 @@
   audio { width: 100%; margin-top: .6rem; }
   #mixinfo { margin-top: .5rem; font-family: ui-monospace, monospace; white-space: pre-wrap; }
   .missing { color: #b00020; font-weight: 700; }
+  .capacity { color: #8a5a00; font-weight: 600; }
   table { border-collapse: collapse; margin-top: .5rem; }
   th, td { border: 1px solid #ddd; padding: 2px 8px; text-align: center; font-size: .85rem; }
   td.ok { background: #d7f5d7; }
@@ -43,15 +44,40 @@
 <script>
 const $ = id => document.getElementById(id);
 
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function fetchMixWithRetry(s, start, maxAttempts = 4) {
+  let attempt = 0;
+  while (true) {
+    attempt++;
+    const resp = await fetch(`/sessions/${s}/mix?start=${start}`);
+    if (resp.status === 503 && attempt < maxAttempts) {
+      const retryAfter = parseInt(resp.headers.get("Retry-After") || "2", 10);
+      const waitMs = Math.max(500, retryAfter * 1000);
+      $("mixinfo").textContent =
+        `WAL 句柄名额已满（各场均在途），${retryAfter}s 后重试（第 ${attempt} 次）…`;
+      await sleep(waitMs);
+      continue;
+    }
+    return resp;
+  }
+}
+
 $("play").onclick = async () => {
   const s = encodeURIComponent($("session").value.trim() || "default");
   const start = Math.max(1, parseInt($("start").value || "1", 10));
   const info = $("mixinfo");
   info.textContent = "合成中…";
   try {
-    const resp = await fetch(`/sessions/${s}/mix?start=${start}`);
+    const resp = await fetchMixWithRetry(s, start);
     const next = resp.headers.get("X-Mix-Next-Segment");
     const miss = resp.headers.get("X-Mix-Next-Missing-Channels");
+    if (resp.status === 503) {
+      let detail = "WAL 句柄名额已满，请稍后再试";
+      try { detail = (await resp.json()).detail?.message || detail; } catch (e) {}
+      info.innerHTML = `<span class="capacity">${detail}</span>`;
+      return;
+    }
     if (resp.status === 404) {
       const body = await resp.json();
       info.innerHTML = `从第 ${start} 段起暂无连续齐备的片段。\n` +
@@ -76,10 +102,19 @@ async function refresh() {
   const s = encodeURIComponent($("session").value.trim() || "default");
   try {
     const r = await fetch(`/sessions/${s}/status`);
+    if (r.status === 503) {
+      $("summary").innerHTML =
+        `<span class="capacity">WAL 句柄名额已满，状态刷新将在下个周期重试…</span>`;
+      return;
+    }
     const st = await r.json();
+    const pool = st.fd_pool || {};
+    const capText = pool.max_open === 0
+      ? `WAL 句柄上限：不限（当前打开 ${pool.open_fds}）`
+      : `WAL 句柄上限 ${pool.max_open} · 已开 ${pool.open_fds}/${pool.max_open}`;
     $("spec").textContent =
       `规格：${st.spec.sample_rate} Hz / 16bit / 每段 ${st.spec.segment_seconds}s ` +
-      `= ${st.spec.segment_bytes} 字节 · WAL 有效 ${st.wal.valid_bytes} 字节` +
+      `= ${st.spec.segment_bytes} 字节 · WAL 有效 ${st.wal.valid_bytes} 字节 · ${capText}` +
       (st.wal.recovered_truncated_bytes
         ? ` · 启动时丢弃半写尾记录 ${st.wal.recovered_truncated_bytes} 字节` : "");
     const L = new Set(st.tracks.L), R = new Set(st.tracks.R);

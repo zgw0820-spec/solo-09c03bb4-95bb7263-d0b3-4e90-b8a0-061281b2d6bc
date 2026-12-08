@@ -62,6 +62,11 @@ class Wal:
             raise RuntimeError("WAL is not open")
         return self._fd
 
+    @property
+    def fd_no(self) -> int | None:
+        """The raw descriptor number, or None when the WAL is closed."""
+        return self._fd
+
     def open(self) -> None:
         directory = os.path.dirname(os.path.abspath(self.path))
         os.makedirs(directory, exist_ok=True)
